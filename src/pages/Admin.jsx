@@ -206,6 +206,8 @@ function AdminContent() {
   const [leadMsgTemplate, setLeadMsgTemplate] = useState('fechas');
   const [leadCustomMsg, setLeadCustomMsg] = useState('');
   const [copiedLeadMsg, setCopiedLeadMsg] = useState(false);
+  const [catNewPhotoTitle, setCatNewPhotoTitle] = useState({});
+  const [catNewPhotoUrl, setCatNewPhotoUrl] = useState({});
 
   const cleanPhoneForWhatsApp = (rawPhone) => {
     if (!rawPhone) return '';
@@ -669,8 +671,8 @@ function AdminContent() {
   };
 
   // ── Helper para obtener y sincronizar Categorías de Fotos (Estilo Portal Dorado) ──
-  const [catNewPhotoTitle, setCatNewPhotoTitle] = useState({});
-  const [catNewPhotoUrl, setCatNewPhotoUrl] = useState({});
+
+
 
   const getPropPhotoCategories = () => {
     if (propForm.photoCategories && propForm.photoCategories.length > 0) {
