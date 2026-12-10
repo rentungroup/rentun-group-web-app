@@ -849,19 +849,51 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
                 }}>
                   FECHA
                 </th>
-                {properties.map(prop => (
-                  <th key={prop.id} style={{
-                    position: 'sticky', top: 0, zIndex: 20,
-                    background: '#0F4C81', color: 'white', padding: '0.75rem 0.8rem',
-                    textAlign: 'center', fontWeight: 800, minWidth: 148,
-                    borderBottom: '2px solid #F57C00', borderRight: '1px solid rgba(255,255,255,0.12)'
-                  }}>
-                    <div style={{ fontSize: '0.82rem', lineHeight: 1.2 }}>{prop.name}</div>
-                    <div style={{ fontSize: '0.67rem', fontWeight: 500, color: '#BAE6FD', marginTop: '0.2rem' }}>
-                      Base: {formatCOP(parseBasePrice(prop.price))}
-                    </div>
-                  </th>
-                ))}
+                {properties.map(prop => {
+                  const hasAirbnb = Boolean(prop.isAirbnb || prop.airbnbListing);
+                  const hasBooking = Boolean(prop.bookingLink);
+                  const hasVrbo = Boolean(prop.vrboLink);
+
+                  return (
+                    <th key={prop.id} style={{
+                      position: 'sticky', top: 0, zIndex: 20,
+                      background: '#0F4C81', color: 'white', padding: '0.75rem 0.8rem',
+                      textAlign: 'center', fontWeight: 800, minWidth: 158,
+                      borderBottom: '2px solid #F57C00', borderRight: '1px solid rgba(255,255,255,0.12)'
+                    }}>
+                      <div style={{ fontSize: '0.82rem', lineHeight: 1.2 }}>{prop.name}</div>
+                      <div style={{ fontSize: '0.67rem', fontWeight: 500, color: '#BAE6FD', marginTop: '0.2rem' }}>
+                        Base: {formatCOP(parseBasePrice(prop.price))}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: '0.25rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
+                        {hasAirbnb && (
+                          <a href={prop.airbnbListing || '#'} target="_blank" rel="noopener noreferrer"
+                            onClick={(e) => { if (!prop.airbnbListing) e.preventDefault(); e.stopPropagation(); }}
+                            title="Publicado en Airbnb"
+                            style={{ background: '#FEF08A', color: '#854D0E', fontSize: '0.6rem', fontWeight: 800, padding: '0.1rem 0.4rem', borderRadius: 50, textDecoration: 'none' }}>
+                            Airbnb
+                          </a>
+                        )}
+                        {hasBooking && (
+                          <a href={prop.bookingLink} target="_blank" rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Publicado en Booking"
+                            style={{ background: '#BAE6FD', color: '#075985', fontSize: '0.6rem', fontWeight: 800, padding: '0.1rem 0.4rem', borderRadius: 50, textDecoration: 'none' }}>
+                            Booking
+                          </a>
+                        )}
+                        {hasVrbo && (
+                          <a href={prop.vrboLink} target="_blank" rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Publicado en Vrbo"
+                            style={{ background: '#E0E7FF', color: '#3730A3', fontSize: '0.6rem', fontWeight: 800, padding: '0.1rem 0.4rem', borderRadius: 50, textDecoration: 'none' }}>
+                            Vrbo
+                          </a>
+                        )}
+                      </div>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
