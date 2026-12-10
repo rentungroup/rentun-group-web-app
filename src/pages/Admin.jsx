@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from '../context/AuthContext';
 import { supabase } from '../supabase';
 import { SITE } from '../config/site';
 import ImageUploader from '../components/ImageUploader';
+import AvailabilityManager from '../components/AvailabilityManager';
 import { addWatermarkToImage } from '../utils/watermark';
 import { fetchAnalyticsData } from '../utils/analytics';
 
@@ -1441,6 +1442,7 @@ function AdminContent() {
         {[
           { id: 'landing', label: '🏠 Inicio', role: 'admin' },
           { id: 'properties', label: '🏨 Apartamentos', role: 'admin' },
+          { id: 'availability', label: '📅 Disponibilidad & Cierre', role: 'both' },
           { id: 'analytics', label: '📊 Métricas & Compartidos', role: 'admin' },
           { id: 'guide-info', label: '📋 Info & Reglas', role: 'admin' },
           { id: 'guide-places', label: '📍 Lugares Cercanos', role: 'admin' },
@@ -1470,7 +1472,15 @@ function AdminContent() {
       </div>
 
       {/* ── Form content ── */}
-      <div style={{ maxWidth: activeTab === 'leads' ? 1560 : 1200, margin:'2rem auto', padding: activeTab === 'leads' ? '0 1.5rem 4rem' : '0 3rem 4rem', transition:'max-width 0.25s ease' }}>
+      <div style={{ maxWidth: (activeTab === 'leads' || activeTab === 'availability') ? 1560 : 1200, margin:'2rem auto', padding: (activeTab === 'leads' || activeTab === 'availability') ? '0 1.5rem 4rem' : '0 3rem 4rem', transition:'max-width 0.25s ease' }}>
+
+        {activeTab === 'availability' && (
+          <AvailabilityManager
+            properties={cfg.properties || []}
+            userRole={userRole}
+            userEmail={session?.user?.email || ''}
+          />
+        )}
 
         {activeTab === 'landing' && (
           <>

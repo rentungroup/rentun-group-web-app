@@ -1,0 +1,825 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  ChevronLeft, ChevronRight, Calendar, Download, Check, X,
+  RefreshCw, Lock, DollarSign, TrendingUp, Eye, Edit3, Layers
+} from 'lucide-react';
+import { supabase } from '../supabase';
+
+const CHANNELS = [
+  { id: 'available', label: 'Disponible', bg: '#DCFCE7', border: '#86EFAC', text: '#166534', dot: '#22C55E', isRevenue: false },
+  { id: 'airbnb',    label: 'Airbnb',     bg: '#FEF08A', border: '#FACC15', text: '#854D0E', dot: '#EAB308', isRevenue: true  },
+  { id: 'booking',   label: 'Booking',    bg: '#BAE6FD', border: '#38BDF8', text: '#075985', dot: '#0284C7', isRevenue: true  },
+  { id: 'vrbo',      label: 'Vrbo',       bg: '#E0E7FF', border: '#818CF8', text: '#3730A3', dot: '#4F46E5', isRevenue: true  },
+  { id: 'direct',    label: 'Directo',    bg: '#E9D5FF', border: '#C084FC', text: '#6B21A8', dot: '#9333EA', isRevenue: true  },
+  { id: 'blocked',   label: 'Bloqueado',  bg: '#FEE2E2', border: '#FCA5A5', text: '#991B1B', dot: '#EF4444', isRevenue: false },
+];
+
+const CHANNEL_MAP = Object.fromEntries(CHANNELS.map(c => [c.id, c]));
+
+const MONTH_NAMES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
+const DAY_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+const parseBasePrice = (raw) => {
+  if (typeof raw === 'number' && !isNaN(raw)) return raw;
+  if (!raw) return 200000;
+  const digits = String(raw).replace(/[^0-9]/g, '');
+  const parsed = parseInt(digits, 10);
+  return isNaN(parsed) || parsed <= 0 ? 200000 : parsed;
+};
+
+const formatCOP = (val) => {
+  const num = Number(val) || 0;
+  return '$' + num.toLocaleString('es-CO', { maximumFractionDigits: 0 });
+};
+
+const toISODate = (y, m, d) => {
+  return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+};
+
+export default function AvailabilityManager({ properties = [], userRole = 'admin', userEmail = '' }) {
+  const canEdit = userRole === 'admin';
+  const now = new Date();
+  const todayISO = toISODate(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth()); // 0-11
+  const [entries, setEntries] = useState({}); // key: `${propertyId}__${dateISO}` -> row
+  const [loading, setLoading] = useState(true);
+  const [realtimeStatus, setRealtimeStatus] = useState('connecting'); // connecting | connected | error
+  const [lastSync, setLastSync] = useState(null);
+
+  // Selección de celdas para edición inline (soporta 1 o múltiples celdas)
+  const [selectedKeys, setSelectedKeys] = useState([]); // array of `${propertyId}__${dateISO}`
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+
+  // Estado del formulario inline de edición
+  const [editStatus, setEditStatus] = useState('available');
+  const [editPrice, setEditPrice] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState('');
+
+  // Días del mes actual
+  const monthDays = useMemo(() => {
+    const totalDays = new Date(year, month + 1, 0).getDate();
+    const list = [];
+    for (let d = 1; d <= totalDays; d++) {
+      const dt = new Date(year, month, d);
+      list.push({
+        day: d,
+        iso: toISODate(year, month, d),
+        display: `${String(d).padStart(2, '0')}/${String(month + 1).padStart(2, '0')}/${year}`,
+        weekday: DAY_SHORT[dt.getDay()],
+        isWeekend: dt.getDay() === 0 || dt.getDay() === 6,
+        isToday: toISODate(year, month, d) === todayISO,
+      });
+    }
+    return list;
+  }, [year, month, todayISO]);
+
+  const startDateISO = monthDays[0]?.iso;
+  const endDateISO = monthDays[monthDays.length - 1]?.iso;
+
+  const fetchMonthAvailability = useCallback(async () => {
+    if (!startDateISO || !endDateISO) return;
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('availability_calendar')
+        .select('*')
+        .gte('date', startDateISO)
+        .lte('date', endDateISO);
+
+      if (error) throw error;
+
+      const map = {};
+      (data || []).forEach(row => {
+        map[`${row.property_id}__${row.date}`] = row;
+      });
+      setEntries(map);
+      setLastSync(new Date());
+    } catch (err) {
+      console.error('Error cargando disponibilidad:', err);
+      setFeedback('⚠️ Error cargando calendario: ' + (err.message || 'Verifica que ejecutaste el script 23 en Supabase.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [startDateISO, endDateISO]);
+
+  useEffect(() => {
+    fetchMonthAvailability();
+    setSelectedKeys([]);
+  }, [fetchMonthAvailability]);
+
+  // Suscripción Realtime en Supabase
+  useEffect(() => {
+    if (!startDateISO || !endDateISO) return;
+
+    const channel = supabase
+      .channel(`availability_${year}_${month}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'availability_calendar' },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old;
+            if (oldRow?.property_id && oldRow?.date) {
+              setEntries(prev => {
+                const next = { ...prev };
+                delete next[`${oldRow.property_id}__${oldRow.date}`];
+                return next;
+              });
+            }
+          } else {
+            const row = payload.new;
+            if (row?.property_id && row?.date && row.date >= startDateISO && row.date <= endDateISO) {
+              setEntries(prev => ({
+                ...prev,
+                [`${row.property_id}__${row.date}`]: row,
+              }));
+              setLastSync(new Date());
+            }
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setRealtimeStatus('connected');
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setRealtimeStatus('error');
+        else setRealtimeStatus('connecting');
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [year, month, startDateISO, endDateISO]);
+
+  const handlePrevMonth = () => {
+    if (month === 0) {
+      setMonth(11);
+      setYear(y => y - 1);
+    } else {
+      setMonth(m => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (month === 11) {
+      setMonth(0);
+      setYear(y => y + 1);
+    } else {
+      setMonth(m => m + 1);
+    }
+  };
+
+  const handleGoToday = () => {
+    setYear(now.getFullYear());
+    setMonth(now.getMonth());
+  };
+
+  // Obtener datos efectivos de una celda (si no existe en BD, por defecto disponible con precio base)
+  const getCellData = useCallback((prop, dateISO) => {
+    const key = `${prop.id}__${dateISO}`;
+    const existing = entries[key];
+    if (existing) {
+      return {
+        status: existing.status || 'available',
+        price: Number(existing.price ?? parseBasePrice(prop.price)),
+        note: existing.note || '',
+        updated_by: existing.updated_by || '',
+        isSaved: true,
+      };
+    }
+    return {
+      status: 'available',
+      price: parseBasePrice(prop.price),
+      note: '',
+      updated_by: '',
+      isSaved: false,
+    };
+  }, [entries]);
+
+  const handleCellClick = (prop, dateISO, event) => {
+    if (!canEdit) return;
+    const key = `${prop.id}__${dateISO}`;
+    const cell = getCellData(prop, dateISO);
+
+    // Soporte para Shift+Clic (rango en la misma propiedad) o modo multiselección
+    if (event.shiftKey && selectedKeys.length > 0) {
+      const [lastPropId, lastDateISO] = selectedKeys[selectedKeys.length - 1].split('__');
+      if (lastPropId === String(prop.id)) {
+        const idxA = monthDays.findIndex(d => d.iso === lastDateISO);
+        const idxB = monthDays.findIndex(d => d.iso === dateISO);
+        if (idxA !== -1 && idxB !== -1) {
+          const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+          const rangeKeys = monthDays.slice(start, end + 1).map(d => `${prop.id}__${d.iso}`);
+          setSelectedKeys(prev => Array.from(new Set([...prev, ...rangeKeys])));
+          return;
+        }
+      }
+    }
+
+    if (multiSelectMode || event.ctrlKey || event.metaKey) {
+      setSelectedKeys(prev => {
+        const exists = prev.includes(key);
+        const next = exists ? prev.filter(k => k !== key) : [...prev, key];
+        if (next.length === 1) {
+          const [pId, dIso] = next[0].split('__');
+          const p = properties.find(x => String(x.id) === pId);
+          if (p) {
+            const c = getCellData(p, dIso);
+            setEditStatus(c.status);
+            setEditPrice(String(c.price));
+            setEditNote(c.note);
+          }
+        }
+        return next;
+      });
+      return;
+    }
+
+    // Selección individual normal
+    setSelectedKeys([key]);
+    setEditStatus(cell.status);
+    setEditPrice(String(cell.price));
+    setEditNote(cell.note);
+  };
+
+  const handleApplyChanges = async (targetStatus = editStatus) => {
+    if (!canEdit || selectedKeys.length === 0) return;
+    setSaving(true);
+    setFeedback('');
+
+    try {
+      const priceNum = editPrice !== '' ? Number(String(editPrice).replace(/[^0-9.]/g, '')) : null;
+      const rows = selectedKeys.map(key => {
+        const [propertyId, dateISO] = key.split('__');
+        const prop = properties.find(p => String(p.id) === propertyId);
+        const current = prop ? getCellData(prop, dateISO) : { price: 200000, note: '' };
+        return {
+          property_id: propertyId,
+          date: dateISO,
+          status: targetStatus,
+          price: priceNum !== null && !isNaN(priceNum) ? priceNum : current.price,
+          note: editNote,
+          updated_by: userEmail || 'admin',
+          updated_at: new Date().toISOString(),
+        };
+      });
+
+      const { data, error } = await supabase
+        .from('availability_calendar')
+        .upsert(rows, { onConflict: 'property_id,date' })
+        .select();
+
+      if (error) throw error;
+
+      // Actualización optimista inmediata
+      setEntries(prev => {
+        const next = { ...prev };
+        (data || rows).forEach(r => {
+          next[`${r.property_id}__${r.date}`] = r;
+        });
+        return next;
+      });
+      setLastSync(new Date());
+      setFeedback(`✅ ${rows.length} ${rows.length === 1 ? 'día actualizado' : 'días actualizados'} en tiempo real.`);
+      setTimeout(() => setFeedback(''), 3500);
+    } catch (err) {
+      console.error('Error guardando disponibilidad:', err);
+      setFeedback('❌ Error al guardar: ' + (err.message || 'Intenta nuevamente.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Cálculo del Cierre Mensual en Vivo
+  const summary = useMemo(() => {
+    const byChannel = {
+      available: { nights: 0, total: 0 },
+      airbnb:    { nights: 0, total: 0 },
+      booking:   { nights: 0, total: 0 },
+      vrbo:      { nights: 0, total: 0 },
+      direct:    { nights: 0, total: 0 },
+      blocked:   { nights: 0, total: 0 },
+    };
+
+    const byProperty = properties.map(prop => {
+      let soldNights = 0;
+      let availableNights = 0;
+      let blockedNights = 0;
+      let revenue = 0;
+
+      monthDays.forEach(d => {
+        const cell = getCellData(prop, d.iso);
+        const ch = CHANNEL_MAP[cell.status] || CHANNEL_MAP.available;
+        byChannel[ch.id].nights += 1;
+        byChannel[ch.id].total += cell.price;
+
+        if (ch.isRevenue) {
+          soldNights += 1;
+          revenue += cell.price;
+        } else if (ch.id === 'blocked') {
+          blockedNights += 1;
+        } else {
+          availableNights += 1;
+        }
+      });
+
+      const bookableDays = monthDays.length - blockedNights;
+      const occupancyPct = bookableDays > 0 ? Math.round((soldNights / bookableDays) * 100) : 0;
+
+      return {
+        id: prop.id,
+        name: prop.name,
+        soldNights,
+        availableNights,
+        blockedNights,
+        revenue,
+        occupancyPct,
+        avgRate: soldNights > 0 ? Math.round(revenue / soldNights) : parseBasePrice(prop.price),
+      };
+    });
+
+    const totalRevenue = byProperty.reduce((acc, p) => acc + p.revenue, 0);
+    const totalSoldNights = byProperty.reduce((acc, p) => acc + p.soldNights, 0);
+    const totalAvailableNights = byProperty.reduce((acc, p) => acc + p.availableNights, 0);
+    const totalBlockedNights = byProperty.reduce((acc, p) => acc + p.blockedNights, 0);
+    const totalBookable = totalSoldNights + totalAvailableNights;
+    const globalOccupancy = totalBookable > 0 ? Math.round((totalSoldNights / totalBookable) * 100) : 0;
+
+    return {
+      byChannel,
+      byProperty,
+      totalRevenue,
+      totalSoldNights,
+      totalAvailableNights,
+      totalBlockedNights,
+      globalOccupancy,
+    };
+  }, [properties, monthDays, getCellData]);
+
+  // Exportar Cierre Mensual y Matriz a Excel (CSV con BOM UTF-8)
+  const handleExportCSV = () => {
+    const headers = ['Fecha', 'Día', ...properties.map(p => `${p.name} (Estado | Tarifa | Nota)`)];
+    const rows = monthDays.map(d => {
+      const cols = properties.map(p => {
+        const cell = getCellData(p, d.iso);
+        const label = CHANNEL_MAP[cell.status]?.label || 'Disponible';
+        const noteStr = cell.note ? ` | ${cell.note.replace(/"/g, '""')}` : '';
+        return `"${label} | ${cell.price}${noteStr}"`;
+      });
+      return [`"${d.display}"`, `"${d.weekday}"`, ...cols].join(';');
+    });
+
+    rows.push('');
+    rows.push(`"CIERRE MENSUAL - ${MONTH_NAMES[month].toUpperCase()} ${year}"`);
+    rows.push('"Apartamento";"Noches Vendidas";"Noches Libres";"Bloqueadas";"Ocupación %";"Tarifa Promedio";"Total Vendido (COP)"');
+    summary.byProperty.forEach(p => {
+      rows.push(`"${p.name}";${p.soldNights};${p.availableNights};${p.blockedNights};"${p.occupancyPct}%";${p.avgRate};${p.revenue}`);
+    });
+    rows.push(`"TOTAL GENERAL";${summary.totalSoldNights};${summary.totalAvailableNights};${summary.totalBlockedNights};"${summary.globalOccupancy}%";"";${summary.totalRevenue}`);
+
+    const csvContent = '\uFEFF' + [headers.map(h => `"${h}"`).join(';'), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Rentun_Disponibilidad_Cierre_${MONTH_NAMES[month]}_${year}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (!properties || properties.length === 0) {
+    return (
+      <div style={{ background: 'white', borderRadius: 16, padding: '3rem', textAlign: 'center', border: '1px solid #E5E7EB' }}>
+        <p style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0F4C81', margin: 0 }}>
+          No hay apartamentos configurados aún. Agrega primero tus propiedades en la pestaña "Apartamentos".
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+
+      {/* ── Encabezado & Controles del Calendario ── */}
+      <div style={{
+        background: 'white', borderRadius: 16, padding: '1.4rem 1.8rem',
+        border: '1px solid #E2E8F0', boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem'
+      }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', flexWrap: 'wrap' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2035', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Calendar size={22} color="#F57C00" /> Disponibilidad, Tarifas &amp; Cierre Mensual
+            </h2>
+            <span style={{
+              display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
+              padding: '0.25rem 0.75rem', borderRadius: 50, fontSize: '0.72rem', fontWeight: 700,
+              background: realtimeStatus === 'connected' ? '#DCFCE7' : '#FEF3C7',
+              color: realtimeStatus === 'connected' ? '#166534' : '#92400E',
+              border: `1px solid ${realtimeStatus === 'connected' ? '#86EFAC' : '#FDE68A'}`
+            }}>
+              <span style={{
+                width: 8, height: 8, borderRadius: '50%',
+                background: realtimeStatus === 'connected' ? '#22C55E' : '#F59E0B'
+              }} />
+              {realtimeStatus === 'connected' ? 'Tiempo Real Activo' : 'Sincronizando...'}
+            </span>
+            {!canEdit && (
+              <span style={{
+                display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
+                padding: '0.25rem 0.75rem', borderRadius: 50, fontSize: '0.72rem', fontWeight: 700,
+                background: '#EFF6FF', color: '#1E40AF', border: '1px solid #BFDBFE'
+              }}>
+                <Eye size={13} /> Solo Lectura (Equipo)
+              </span>
+            )}
+          </div>
+          <p style={{ fontSize: '0.8rem', color: '#64748B', margin: '0.35rem 0 0' }}>
+            {canEdit
+              ? 'Haz clic en un día (o Shift+Clic para seleccionar un rango) para editar estado, precio y nota al instante.'
+              : 'Visualiza en tiempo real qué apartamentos están disponibles, ocupados o bloqueados.'}
+            {lastSync && ` · Última sincronización: ${lastSync.toLocaleTimeString('es-CO')}`}
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+          {/* Navegación de Mes */}
+          <div style={{ display: 'flex', alignItems: 'center', background: '#F8FAFC', borderRadius: 50, padding: '0.25rem', border: '1px solid #E2E8F0' }}>
+            <button onClick={handlePrevMonth} title="Mes anterior"
+              style={{ border: 'none', background: 'white', width: 34, height: 34, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0B2035', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+              <ChevronLeft size={18} />
+            </button>
+            <span style={{ padding: '0 1rem', fontWeight: 800, fontSize: '0.92rem', color: '#0B2035', minWidth: 145, textAlign: 'center' }}>
+              {MONTH_NAMES[month]} {year}
+            </span>
+            <button onClick={handleNextMonth} title="Mes siguiente"
+              style={{ border: 'none', background: 'white', width: 34, height: 34, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0B2035', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+              <ChevronRight size={18} />
+            </button>
+          </div>
+
+          <button onClick={handleGoToday}
+            style={{ padding: '0.55rem 1rem', borderRadius: 50, border: '1px solid #E2E8F0', background: 'white', color: '#0F4C81', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}>
+            Hoy
+          </button>
+
+          <button onClick={fetchMonthAvailability} title="Recargar datos"
+            style={{ padding: '0.55rem 0.9rem', borderRadius: 50, border: '1px solid #E2E8F0', background: 'white', color: '#475569', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Sincronizar
+          </button>
+
+          <button onClick={handleExportCSV}
+            style={{ padding: '0.55rem 1.1rem', borderRadius: 50, border: 'none', background: 'linear-gradient(135deg,#0A3560,#0F4C81)', color: 'white', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 4px 12px rgba(15,76,129,0.2)' }}>
+            <Download size={15} /> Exportar Cierre (Excel)
+          </button>
+        </div>
+      </div>
+
+      {/* ── KPIs del Cierre Mensual en Vivo ── */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem' }}>
+        <div style={{ background: 'linear-gradient(135deg,#0B2035,#153A60)', color: 'white', borderRadius: 16, padding: '1.2rem 1.4rem', boxShadow: '0 6px 20px rgba(11,32,53,0.12)' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94A3B8', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <DollarSign size={14} color="#FACC15" /> Total Vendido ({MONTH_NAMES[month]})
+          </div>
+          <div style={{ fontSize: '1.65rem', fontWeight: 900, color: '#FACC15', marginTop: '0.35rem', fontFamily: 'monospace' }}>
+            {formatCOP(summary.totalRevenue)} <span style={{ fontSize: '0.8rem', color: '#CBD5E1' }}>COP</span>
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#CBD5E1', marginTop: '0.25rem' }}>
+            {summary.totalSoldNights} noches vendidas en total
+          </div>
+        </div>
+
+        <div style={{ background: 'white', borderRadius: 16, padding: '1.2rem 1.4rem', border: '1px solid #E2E8F0' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#64748B', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <TrendingUp size={14} color="#0F4C81" /> Ocupación del Mes
+          </div>
+          <div style={{ fontSize: '1.65rem', fontWeight: 900, color: '#0B2035', marginTop: '0.35rem' }}>
+            {summary.globalOccupancy}%
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '0.25rem' }}>
+            🟢 {summary.totalAvailableNights} libres · 🔴 {summary.totalBlockedNights} bloqueadas
+          </div>
+        </div>
+
+        <div style={{ background: 'white', borderRadius: 16, padding: '1.2rem 1.4rem', border: '1px solid #E2E8F0', gridColumn: 'span 2' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#64748B', marginBottom: '0.6rem' }}>
+            Desglose de Ventas por Plataforma / Canal ({MONTH_NAMES[month]})
+          </div>
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {CHANNELS.filter(c => c.isRevenue).map(c => {
+              const stat = summary.byChannel[c.id];
+              return (
+                <div key={c.id} style={{
+                  flex: '1 1 130px', background: c.bg, border: `1px solid ${c.border}`,
+                  borderRadius: 10, padding: '0.55rem 0.8rem', color: c.text
+                }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, display: 'flex', justifyContent: 'space-between' }}>
+                    <span>{c.label}</span>
+                    <span>{stat.nights} n.</span>
+                  </div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 900, fontFamily: 'monospace', marginTop: '0.15rem' }}>
+                    {formatCOP(stat.total)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Leyenda & Modo Multiselección ── */}
+      <div style={{
+        background: 'white', borderRadius: 14, padding: '0.85rem 1.2rem',
+        border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.8rem'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Colores:</span>
+          {CHANNELS.map(c => (
+            <span key={c.id} style={{
+              display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
+              background: c.bg, color: c.text, border: `1px solid ${c.border}`,
+              padding: '0.25rem 0.65rem', borderRadius: 50, fontSize: '0.75rem', fontWeight: 700
+            }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.dot }} />
+              {c.label}
+            </span>
+          ))}
+        </div>
+
+        {canEdit && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <button
+              onClick={() => setMultiSelectMode(v => !v)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+                padding: '0.4rem 0.9rem', borderRadius: 50, fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer',
+                background: multiSelectMode ? '#0F4C81' : '#F1F5F9',
+                color: multiSelectMode ? 'white' : '#334155',
+                border: multiSelectMode ? '1px solid #0F4C81' : '1px solid #CBD5E1'
+              }}
+            >
+              <Layers size={14} /> {multiSelectMode ? 'Multiselección ACTIVA' : 'Seleccionar varios días'}
+            </button>
+            {selectedKeys.length > 0 && (
+              <button
+                onClick={() => setSelectedKeys([])}
+                style={{ padding: '0.4rem 0.8rem', borderRadius: 50, border: '1px solid #E2E8F0', background: 'white', color: '#64748B', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Limpiar ({selectedKeys.length})
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ── Barra Inline de Edición Rápida (Sin Modales) ── */}
+      {canEdit && selectedKeys.length > 0 && (
+        <div style={{
+          background: '#0B2035', color: 'white', borderRadius: 16, padding: '1.1rem 1.4rem',
+          boxShadow: '0 10px 30px rgba(11,32,53,0.22)', position: 'sticky', top: 12, zIndex: 30,
+          display: 'flex', flexDirection: 'column', gap: '0.9rem', border: '1.5px solid #F57C00'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.88rem', fontWeight: 800 }}>
+              <Edit3 size={16} color="#FACC15" />
+              <span>
+                Editando {selectedKeys.length} {selectedKeys.length === 1 ? 'celda seleccionada' : 'celdas seleccionadas'}
+              </span>
+              {selectedKeys.length === 1 && (() => {
+                const [pId, dIso] = selectedKeys[0].split('__');
+                const p = properties.find(x => String(x.id) === pId);
+                return (
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#94A3B8' }}>
+                    ({p?.name} · {dIso})
+                  </span>
+                );
+              })()}
+            </div>
+            <button onClick={() => setSelectedKeys([])}
+              style={{ background: 'rgba(255,255,255,0.12)', border: 'none', color: 'white', borderRadius: 50, padding: '0.25rem 0.7rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              <X size={14} /> Cerrar
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {CHANNELS.map(c => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setEditStatus(c.id)}
+                style={{
+                  padding: '0.42rem 0.85rem', borderRadius: 50, fontSize: '0.76rem', fontWeight: 800, cursor: 'pointer',
+                  background: editStatus === c.id ? c.bg : 'rgba(255,255,255,0.08)',
+                  color: editStatus === c.id ? c.text : '#E2E8F0',
+                  border: editStatus === c.id ? `2px solid ${c.dot}` : '1px solid rgba(255,255,255,0.18)',
+                  transition: 'all 0.15s'
+                }}
+              >
+                {editStatus === c.id ? '✓ ' : ''}{c.label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr auto', gap: '0.75rem', alignItems: 'center' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.68rem', color: '#94A3B8', fontWeight: 700, marginBottom: '0.2rem' }}>Tarifa Noche (COP)</label>
+              <input
+                type="number"
+                value={editPrice}
+                onChange={(e) => setEditPrice(e.target.value)}
+                placeholder="Ej: 180000"
+                style={{ width: '100%', padding: '0.55rem 0.8rem', borderRadius: 10, border: '1px solid #334155', background: '#1E293B', color: 'white', fontWeight: 700, fontSize: '0.88rem', outline: 'none' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.68rem', color: '#94A3B8', fontWeight: 700, marginBottom: '0.2rem' }}>Nota / Huésped / Asesor (Opcional)</label>
+              <input
+                type="text"
+                value={editNote}
+                onChange={(e) => setEditNote(e.target.value)}
+                placeholder="Ej: Carlos M. / Reserva 3 noches / Mantenimiento"
+                onKeyDown={(e) => { if (e.key === 'Enter') handleApplyChanges(); }}
+                style={{ width: '100%', padding: '0.55rem 0.85rem', borderRadius: 10, border: '1px solid #334155', background: '#1E293B', color: 'white', fontSize: '0.85rem', outline: 'none' }}
+              />
+            </div>
+
+            <button
+              onClick={() => handleApplyChanges()}
+              disabled={saving}
+              style={{
+                marginTop: '1rem', padding: '0.62rem 1.4rem', borderRadius: 50, border: 'none',
+                background: 'linear-gradient(135deg,#F57C00,#FF9A2F)', color: 'white',
+                fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+                opacity: saving ? 0.6 : 1
+              }}
+            >
+              <Check size={16} /> {saving ? 'Guardando...' : 'Aplicar'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {feedback && (
+        <div style={{
+          padding: '0.75rem 1.2rem', borderRadius: 12, fontSize: '0.83rem', fontWeight: 700,
+          background: feedback.startsWith('❌') || feedback.startsWith('⚠️') ? '#FEF2F2' : '#ECFDF5',
+          color: feedback.startsWith('❌') || feedback.startsWith('⚠️') ? '#991B1B' : '#065F46',
+          border: `1px solid ${feedback.startsWith('❌') || feedback.startsWith('⚠️') ? '#FECACA' : '#A7F3D0'}`
+        }}>
+          {feedback}
+        </div>
+      )}
+
+      {/* ── Matriz Tipo Excel (Fechas en Filas x Apartamentos en Columnas) ── */}
+      <div style={{
+        background: 'white', borderRadius: 16, border: '1px solid #E2E8F0',
+        boxShadow: '0 4px 20px rgba(0,0,0,0.04)', overflow: 'hidden'
+      }}>
+        <div style={{ overflowX: 'auto', maxHeight: '68vh', overflowY: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.8rem' }}>
+            <thead>
+              <tr>
+                <th style={{
+                  position: 'sticky', top: 0, left: 0, zIndex: 25,
+                  background: '#0B2035', color: 'white', padding: '0.85rem 1rem',
+                  textAlign: 'left', fontWeight: 800, minWidth: 135, borderBottom: '2px solid #F57C00',
+                  borderRight: '1px solid #1E3A5F'
+                }}>
+                  FECHA
+                </th>
+                {properties.map(prop => (
+                  <th key={prop.id} style={{
+                    position: 'sticky', top: 0, zIndex: 20,
+                    background: '#0F4C81', color: 'white', padding: '0.75rem 0.8rem',
+                    textAlign: 'center', fontWeight: 800, minWidth: 148,
+                    borderBottom: '2px solid #F57C00', borderRight: '1px solid rgba(255,255,255,0.12)'
+                  }}>
+                    <div style={{ fontSize: '0.82rem', lineHeight: 1.2 }}>{prop.name}</div>
+                    <div style={{ fontSize: '0.67rem', fontWeight: 500, color: '#BAE6FD', marginTop: '0.2rem' }}>
+                      Base: {formatCOP(parseBasePrice(prop.price))}
+                    </div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {monthDays.map(d => (
+                <tr key={d.iso}>
+                  <td style={{
+                    position: 'sticky', left: 0, zIndex: 10,
+                    background: d.isToday ? '#FEF3C7' : (d.isWeekend ? '#F8FAFC' : 'white'),
+                    color: d.isToday ? '#92400E' : '#0F172A',
+                    padding: '0.5rem 0.9rem', fontWeight: d.isToday ? 800 : 700,
+                    borderBottom: '1px solid #E2E8F0', borderRight: '2px solid #CBD5E1',
+                    whiteSpace: 'nowrap'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                      <span>{d.display}</span>
+                      <span style={{
+                        fontSize: '0.68rem', padding: '0.1rem 0.45rem', borderRadius: 6,
+                        background: d.isToday ? '#F59E0B' : (d.isWeekend ? '#E2E8F0' : '#F1F5F9'),
+                        color: d.isToday ? 'white' : '#475569', fontWeight: 800
+                      }}>
+                        {d.isToday ? 'HOY' : d.weekday}
+                      </span>
+                    </div>
+                  </td>
+
+                  {properties.map(prop => {
+                    const key = `${prop.id}__${d.iso}`;
+                    const cell = getCellData(prop, d.iso);
+                    const ch = CHANNEL_MAP[cell.status] || CHANNEL_MAP.available;
+                    const isSelected = selectedKeys.includes(key);
+
+                    return (
+                      <td
+                        key={key}
+                        onClick={(e) => handleCellClick(prop, d.iso, e)}
+                        title={`${prop.name} · ${d.display}\nEstado: ${ch.label}\nTarifa: ${formatCOP(cell.price)}${cell.note ? `\nNota: ${cell.note}` : ''}`}
+                        style={{
+                          background: ch.bg,
+                          color: ch.text,
+                          padding: '0.45rem 0.6rem',
+                          textAlign: 'center',
+                          cursor: canEdit ? 'pointer' : 'default',
+                          borderBottom: '1px solid rgba(0,0,0,0.08)',
+                          borderRight: '1px solid rgba(0,0,0,0.08)',
+                          outline: isSelected ? '2.5px solid #0B2035' : 'none',
+                          outlineOffset: '-2px',
+                          transition: 'filter 0.12s',
+                          verticalAlign: 'middle'
+                        }}
+                      >
+                        <div style={{ fontWeight: 800, fontSize: '0.84rem', fontFamily: 'monospace' }}>
+                          {ch.id === 'blocked' ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                              <Lock size={11} /> Bloqueado
+                            </span>
+                          ) : (
+                            formatCOP(cell.price)
+                          )}
+                        </div>
+                        <div style={{ fontSize: '0.65rem', fontWeight: 700, opacity: 0.85, marginTop: '0.1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 140, margin: '0 auto' }}>
+                          {cell.note ? cell.note : ch.label}
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ── Tabla de Cierre Mensual por Apartamento ── */}
+      <div style={{
+        background: 'white', borderRadius: 16, padding: '1.5rem 1.8rem',
+        border: '1px solid #E2E8F0', boxShadow: '0 2px 10px rgba(0,0,0,0.03)'
+      }}>
+        <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0B2035', margin: '0 0 1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          📊 Cierre Mensual por Apartamento — {MONTH_NAMES[month]} {year}
+        </h3>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+            <thead>
+              <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
+                <th style={{ padding: '0.75rem 1rem' }}>Apartamento</th>
+                <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Noches Vendidas</th>
+                <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Libres</th>
+                <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Bloqueadas</th>
+                <th style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>Ocupación</th>
+                <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Tarifa Prom.</th>
+                <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Total Vendido</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.byProperty.map(p => (
+                <tr key={p.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                  <td style={{ padding: '0.75rem 1rem', fontWeight: 700, color: '#0B2035' }}>{p.name}</td>
+                  <td style={{ padding: '0.75rem 1rem', textAlign: 'center', fontWeight: 700, color: '#0F4C81' }}>{p.soldNights}</td>
+                  <td style={{ padding: '0.75rem 1rem', textAlign: 'center', color: '#166534', fontWeight: 600 }}>{p.availableNights}</td>
+                  <td style={{ padding: '0.75rem 1rem', textAlign: 'center', color: '#991B1B' }}>{p.blockedNights}</td>
+                  <td style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>
+                    <span style={{ background: '#EFF6FF', color: '#1E40AF', padding: '0.2rem 0.6rem', borderRadius: 50, fontWeight: 800, fontSize: '0.75rem' }}>
+                      {p.occupancyPct}%
+                    </span>
+                  </td>
+                  <td style={{ padding: '0.75rem 1rem', textAlign: 'right', fontFamily: 'monospace', color: '#475569' }}>{formatCOP(p.avgRate)}</td>
+                  <td style={{ padding: '0.75rem 1rem', textAlign: 'right', fontFamily: 'monospace', fontWeight: 800, color: '#0B2035' }}>{formatCOP(p.revenue)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  );
+}
