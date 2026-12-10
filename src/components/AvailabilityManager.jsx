@@ -39,13 +39,62 @@ const toISODate = (y, m, d) => {
   return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 };
 
+const getMonthBounds = (y, m) => {
+  const lastDay = new Date(y, m + 1, 0).getDate();
+  return {
+    from: toISODate(y, m, 1),
+    to: toISODate(y, m, lastDay),
+  };
+};
+
+const addDaysISO = (iso, days) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return toISODate(dt.getFullYear(), dt.getMonth(), dt.getDate());
+};
+
+const buildDaysBetween = (fromISO, toISO) => {
+  if (!fromISO || !toISO || fromISO > toISO) return [];
+  const list = [];
+  const [sy, sm, sd] = fromISO.split('-').map(Number);
+  const [ey, em, ed] = toISO.split('-').map(Number);
+  const cursor = new Date(sy, sm - 1, sd);
+  const end = new Date(ey, em - 1, ed);
+  const now = new Date();
+  const todayISO = toISODate(now.getFullYear(), now.getMonth(), now.getDate());
+
+  let safety = 0;
+  while (cursor <= end && safety < 95) {
+    const y = cursor.getFullYear();
+    const m = cursor.getMonth();
+    const d = cursor.getDate();
+    const iso = toISODate(y, m, d);
+    list.push({
+      day: d,
+      iso,
+      display: `${String(d).padStart(2, '0')}/${String(m + 1).padStart(2, '0')}/${y}`,
+      weekday: DAY_SHORT[cursor.getDay()],
+      isWeekend: cursor.getDay() === 0 || cursor.getDay() === 6,
+      isToday: iso === todayISO,
+    });
+    cursor.setDate(cursor.getDate() + 1);
+    safety++;
+  }
+  return list;
+};
+
 export default function AvailabilityManager({ properties = [], userRole = 'admin', userEmail = '' }) {
   const canEdit = userRole === 'admin';
   const now = new Date();
   const todayISO = toISODate(now.getFullYear(), now.getMonth(), now.getDate());
+  const initialBounds = getMonthBounds(now.getFullYear(), now.getMonth());
 
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth()); // 0-11
+  const [dateFrom, setDateFrom] = useState(initialBounds.from);
+  const [dateTo, setDateTo] = useState(initialBounds.to);
+  const [activePreset, setActivePreset] = useState('month'); // 'month' | 'from_today' | 'next_7' | 'next_15' | 'custom'
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | channel id
   const [entries, setEntries] = useState({}); // key: `${propertyId}__${dateISO}` -> row
   const [loading, setLoading] = useState(true);
   const [realtimeStatus, setRealtimeStatus] = useState('connecting'); // connecting | connected | error
@@ -62,26 +111,13 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
 
-  // Días del mes actual
+  // Días del rango filtrado actual
   const monthDays = useMemo(() => {
-    const totalDays = new Date(year, month + 1, 0).getDate();
-    const list = [];
-    for (let d = 1; d <= totalDays; d++) {
-      const dt = new Date(year, month, d);
-      list.push({
-        day: d,
-        iso: toISODate(year, month, d),
-        display: `${String(d).padStart(2, '0')}/${String(month + 1).padStart(2, '0')}/${year}`,
-        weekday: DAY_SHORT[dt.getDay()],
-        isWeekend: dt.getDay() === 0 || dt.getDay() === 6,
-        isToday: toISODate(year, month, d) === todayISO,
-      });
-    }
-    return list;
-  }, [year, month, todayISO]);
+    return buildDaysBetween(dateFrom, dateTo);
+  }, [dateFrom, dateTo]);
 
-  const startDateISO = monthDays[0]?.iso;
-  const endDateISO = monthDays[monthDays.length - 1]?.iso;
+  const startDateISO = dateFrom;
+  const endDateISO = dateTo;
 
   const fetchMonthAvailability = useCallback(async () => {
     if (!startDateISO || !endDateISO) return;
@@ -157,26 +193,59 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
   }, [year, month, startDateISO, endDateISO]);
 
   const handlePrevMonth = () => {
-    if (month === 0) {
-      setMonth(11);
-      setYear(y => y - 1);
-    } else {
-      setMonth(m => m - 1);
-    }
+    const nextM = month === 0 ? 11 : month - 1;
+    const nextY = month === 0 ? year - 1 : year;
+    setYear(nextY);
+    setMonth(nextM);
+    const bounds = getMonthBounds(nextY, nextM);
+    setDateFrom(bounds.from);
+    setDateTo(bounds.to);
+    setActivePreset('month');
   };
 
   const handleNextMonth = () => {
-    if (month === 11) {
-      setMonth(0);
-      setYear(y => y + 1);
-    } else {
-      setMonth(m => m + 1);
-    }
+    const nextM = month === 11 ? 0 : month + 1;
+    const nextY = month === 11 ? year + 1 : year;
+    setYear(nextY);
+    setMonth(nextM);
+    const bounds = getMonthBounds(nextY, nextM);
+    setDateFrom(bounds.from);
+    setDateTo(bounds.to);
+    setActivePreset('month');
   };
 
   const handleGoToday = () => {
-    setYear(now.getFullYear());
-    setMonth(now.getMonth());
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    setYear(y);
+    setMonth(m);
+    const bounds = getMonthBounds(y, m);
+    setDateFrom(todayISO);
+    setDateTo(bounds.to);
+    setActivePreset('from_today');
+  };
+
+  const applyDatePreset = (preset) => {
+    setActivePreset(preset);
+    if (preset === 'month') {
+      const bounds = getMonthBounds(year, month);
+      setDateFrom(bounds.from);
+      setDateTo(bounds.to);
+    } else if (preset === 'from_today') {
+      const y = now.getFullYear();
+      const m = now.getMonth();
+      setYear(y);
+      setMonth(m);
+      const bounds = getMonthBounds(y, m);
+      setDateFrom(todayISO);
+      setDateTo(bounds.to);
+    } else if (preset === 'next_7') {
+      setDateFrom(todayISO);
+      setDateTo(addDaysISO(todayISO, 6));
+    } else if (preset === 'next_15') {
+      setDateFrom(todayISO);
+      setDateTo(addDaysISO(todayISO, 14));
+    }
   };
 
   // Obtener datos efectivos de una celda (si no existe en BD, por defecto disponible con precio base)
@@ -409,74 +478,139 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
       <div style={{
         background: 'white', borderRadius: 16, padding: '1.4rem 1.8rem',
         border: '1px solid #E2E8F0', boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem'
+        display: 'flex', flexDirection: 'column', gap: '1.1rem'
       }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', flexWrap: 'wrap' }}>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2035', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Calendar size={22} color="#F57C00" /> Disponibilidad, Tarifas &amp; Cierre Mensual
-            </h2>
-            <span style={{
-              display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-              padding: '0.25rem 0.75rem', borderRadius: 50, fontSize: '0.72rem', fontWeight: 700,
-              background: realtimeStatus === 'connected' ? '#DCFCE7' : '#FEF3C7',
-              color: realtimeStatus === 'connected' ? '#166534' : '#92400E',
-              border: `1px solid ${realtimeStatus === 'connected' ? '#86EFAC' : '#FDE68A'}`
-            }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', flexWrap: 'wrap' }}>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0B2035', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Calendar size={22} color="#F57C00" /> Disponibilidad, Tarifas &amp; Cierre Mensual
+              </h2>
               <span style={{
-                width: 8, height: 8, borderRadius: '50%',
-                background: realtimeStatus === 'connected' ? '#22C55E' : '#F59E0B'
-              }} />
-              {realtimeStatus === 'connected' ? 'Tiempo Real Activo' : 'Sincronizando...'}
-            </span>
-            {!canEdit && (
-              <span style={{
-                display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
+                display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
                 padding: '0.25rem 0.75rem', borderRadius: 50, fontSize: '0.72rem', fontWeight: 700,
-                background: '#EFF6FF', color: '#1E40AF', border: '1px solid #BFDBFE'
+                background: realtimeStatus === 'connected' ? '#DCFCE7' : '#FEF3C7',
+                color: realtimeStatus === 'connected' ? '#166534' : '#92400E',
+                border: `1px solid ${realtimeStatus === 'connected' ? '#86EFAC' : '#FDE68A'}`
               }}>
-                <Eye size={13} /> Solo Lectura (Equipo)
+                <span style={{
+                  width: 8, height: 8, borderRadius: '50%',
+                  background: realtimeStatus === 'connected' ? '#22C55E' : '#F59E0B'
+                }} />
+                {realtimeStatus === 'connected' ? 'Tiempo Real Activo' : 'Sincronizando...'}
               </span>
-            )}
+              {!canEdit && (
+                <span style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
+                  padding: '0.25rem 0.75rem', borderRadius: 50, fontSize: '0.72rem', fontWeight: 700,
+                  background: '#EFF6FF', color: '#1E40AF', border: '1px solid #BFDBFE'
+                }}>
+                  <Eye size={13} /> Solo Lectura (Equipo)
+                </span>
+              )}
+            </div>
+            <p style={{ fontSize: '0.8rem', color: '#64748B', margin: '0.35rem 0 0' }}>
+              {canEdit
+                ? 'Haz clic en un día (o Shift+Clic para seleccionar un rango) para editar estado, precio y nota al instante.'
+                : 'Visualiza en tiempo real qué apartamentos están disponibles, ocupados o bloqueados.'}
+              {lastSync && ` · Última sincronización: ${lastSync.toLocaleTimeString('es-CO')}`}
+            </p>
           </div>
-          <p style={{ fontSize: '0.8rem', color: '#64748B', margin: '0.35rem 0 0' }}>
-            {canEdit
-              ? 'Haz clic en un día (o Shift+Clic para seleccionar un rango) para editar estado, precio y nota al instante.'
-              : 'Visualiza en tiempo real qué apartamentos están disponibles, ocupados o bloqueados.'}
-            {lastSync && ` · Última sincronización: ${lastSync.toLocaleTimeString('es-CO')}`}
-          </p>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {/* Navegación de Mes */}
+            <div style={{ display: 'flex', alignItems: 'center', background: '#F8FAFC', borderRadius: 50, padding: '0.25rem', border: '1px solid #E2E8F0' }}>
+              <button onClick={handlePrevMonth} title="Mes anterior"
+                style={{ border: 'none', background: 'white', width: 34, height: 34, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0B2035', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+                <ChevronLeft size={18} />
+              </button>
+              <span style={{ padding: '0 1rem', fontWeight: 800, fontSize: '0.92rem', color: '#0B2035', minWidth: 145, textAlign: 'center' }}>
+                {MONTH_NAMES[month]} {year}
+              </span>
+              <button onClick={handleNextMonth} title="Mes siguiente"
+                style={{ border: 'none', background: 'white', width: 34, height: 34, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0B2035', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+                <ChevronRight size={18} />
+              </button>
+            </div>
+
+            <button onClick={fetchMonthAvailability} title="Recargar datos"
+              style={{ padding: '0.55rem 0.9rem', borderRadius: 50, border: '1px solid #E2E8F0', background: 'white', color: '#475569', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Sincronizar
+            </button>
+
+            <button onClick={handleExportCSV}
+              style={{ padding: '0.55rem 1.1rem', borderRadius: 50, border: 'none', background: 'linear-gradient(135deg,#0A3560,#0F4C81)', color: 'white', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 4px 12px rgba(15,76,129,0.2)' }}>
+              <Download size={15} /> Exportar Cierre (Excel)
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-          {/* Navegación de Mes */}
-          <div style={{ display: 'flex', alignItems: 'center', background: '#F8FAFC', borderRadius: 50, padding: '0.25rem', border: '1px solid #E2E8F0' }}>
-            <button onClick={handlePrevMonth} title="Mes anterior"
-              style={{ border: 'none', background: 'white', width: 34, height: 34, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0B2035', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-              <ChevronLeft size={18} />
-            </button>
-            <span style={{ padding: '0 1rem', fontWeight: 800, fontSize: '0.92rem', color: '#0B2035', minWidth: 145, textAlign: 'center' }}>
-              {MONTH_NAMES[month]} {year}
+        {/* ── Barra de Filtros por Fecha ── */}
+        <div style={{
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.8rem',
+          paddingTop: '0.9rem', borderTop: '1px solid #F1F5F9'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.73rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginRight: '0.2rem' }}>
+              Vista rápida:
             </span>
-            <button onClick={handleNextMonth} title="Mes siguiente"
-              style={{ border: 'none', background: 'white', width: 34, height: 34, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0B2035', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-              <ChevronRight size={18} />
-            </button>
+            {[
+              { id: 'from_today', label: '⚡ Desde hoy' },
+              { id: 'month',      label: '📅 Mes completo' },
+              { id: 'next_7',     label: 'Próx. 7 días' },
+              { id: 'next_15',    label: 'Próx. 15 días' },
+            ].map(p => (
+              <button
+                key={p.id}
+                onClick={() => applyDatePreset(p.id)}
+                style={{
+                  padding: '0.38rem 0.85rem', borderRadius: 50, fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer',
+                  background: activePreset === p.id ? '#0F4C81' : '#F8FAFC',
+                  color: activePreset === p.id ? 'white' : '#334155',
+                  border: activePreset === p.id ? '1px solid #0F4C81' : '1px solid #CBD5E1',
+                  transition: 'all 0.15s'
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
 
-          <button onClick={handleGoToday}
-            style={{ padding: '0.55rem 1rem', borderRadius: 50, border: '1px solid #E2E8F0', background: 'white', color: '#0F4C81', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}>
-            Hoy
-          </button>
-
-          <button onClick={fetchMonthAvailability} title="Recargar datos"
-            style={{ padding: '0.55rem 0.9rem', borderRadius: 50, border: '1px solid #E2E8F0', background: 'white', color: '#475569', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Sincronizar
-          </button>
-
-          <button onClick={handleExportCSV}
-            style={{ padding: '0.55rem 1.1rem', borderRadius: 50, border: 'none', background: 'linear-gradient(135deg,#0A3560,#0F4C81)', color: 'white', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 4px 12px rgba(15,76,129,0.2)' }}>
-            <Download size={15} /> Exportar Cierre (Excel)
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>
+              Desde:
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  setDateFrom(val);
+                  if (val > dateTo) setDateTo(val);
+                  setActivePreset('custom');
+                }}
+                style={{ marginLeft: '0.35rem', padding: '0.35rem 0.6rem', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: '0.78rem', fontWeight: 600, color: '#0B2035', background: '#F8FAFC' }}
+              />
+            </label>
+            <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>
+              Hasta:
+              <input
+                type="date"
+                value={dateTo}
+                min={dateFrom}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  setDateTo(val);
+                  setActivePreset('custom');
+                }}
+                style={{ marginLeft: '0.35rem', padding: '0.35rem 0.6rem', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: '0.78rem', fontWeight: 600, color: '#0B2035', background: '#F8FAFC' }}
+              />
+            </label>
+            <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#64748B', background: '#F1F5F9', padding: '0.3rem 0.65rem', borderRadius: 50 }}>
+              {monthDays.length} {monthDays.length === 1 ? 'día' : 'días'}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -537,18 +671,40 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
         background: 'white', borderRadius: 14, padding: '0.85rem 1.2rem',
         border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.8rem'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Colores:</span>
-          {CHANNELS.map(c => (
-            <span key={c.id} style={{
-              display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-              background: c.bg, color: c.text, border: `1px solid ${c.border}`,
-              padding: '0.25rem 0.65rem', borderRadius: 50, fontSize: '0.75rem', fontWeight: 700
-            }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.dot }} />
-              {c.label}
-            </span>
-          ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Filtrar por estado:</span>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            style={{
+              padding: '0.25rem 0.7rem', borderRadius: 50, fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer',
+              background: statusFilter === 'all' ? '#0B2035' : '#F8FAFC',
+              color: statusFilter === 'all' ? 'white' : '#475569',
+              border: statusFilter === 'all' ? '1px solid #0B2035' : '1px solid #CBD5E1'
+            }}
+          >
+            Todos
+          </button>
+          {CHANNELS.map(c => {
+            const active = statusFilter === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setStatusFilter(prev => prev === c.id ? 'all' : c.id)}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer',
+                  background: c.bg, color: c.text,
+                  border: active ? `2px solid #0B2035` : `1px solid ${c.border}`,
+                  padding: '0.25rem 0.65rem', borderRadius: 50, fontSize: '0.75rem', fontWeight: 700,
+                  boxShadow: active ? '0 2px 8px rgba(11,32,53,0.18)' : 'none'
+                }}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.dot }} />
+                {c.label}
+              </button>
+            );
+          })}
         </div>
 
         {canEdit && (
@@ -709,7 +865,12 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
               </tr>
             </thead>
             <tbody>
-              {monthDays.map(d => (
+              {monthDays
+                .filter(d => {
+                  if (statusFilter === 'all') return true;
+                  return properties.some(p => getCellData(p, d.iso).status === statusFilter);
+                })
+                .map(d => (
                 <tr key={d.iso}>
                   <td style={{
                     position: 'sticky', left: 0, zIndex: 10,
