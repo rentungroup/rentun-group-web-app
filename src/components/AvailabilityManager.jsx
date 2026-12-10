@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ChevronLeft, ChevronRight, Calendar, Download, Check, X,
-  RefreshCw, Lock, DollarSign, TrendingUp, Eye, Edit3, Layers
+  RefreshCw, Lock, DollarSign, TrendingUp, Eye, Edit3, Layers, Search
 } from 'lucide-react';
 import { supabase } from '../supabase';
 
@@ -95,6 +95,7 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
   const [dateTo, setDateTo] = useState(initialBounds.to);
   const [activePreset, setActivePreset] = useState('month'); // 'month' | 'from_today' | 'next_7' | 'next_15' | 'custom'
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | channel id
+  const [propSearch, setPropSearch] = useState(''); // Filtro rápido por nombre de apartamento
   const [entries, setEntries] = useState({}); // key: `${propertyId}__${dateISO}` -> row
   const [loading, setLoading] = useState(true);
   const [realtimeStatus, setRealtimeStatus] = useState('connecting'); // connecting | connected | error
@@ -708,7 +709,21 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
         </div>
 
         {canEdit && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <Search size={14} color="#64748B" style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} />
+              <input
+                type="text"
+                value={propSearch}
+                onChange={(e) => setPropSearch(e.target.value)}
+                placeholder="Buscar apartamento..."
+                style={{
+                  padding: '0.38rem 0.8rem 0.38rem 2rem', borderRadius: 50,
+                  border: '1px solid #CBD5E1', fontSize: '0.76rem', color: '#0B2035',
+                  background: '#F8FAFC', outline: 'none', width: 185
+                }}
+              />
+            </div>
             <button
               onClick={() => setMultiSelectMode(v => !v)}
               style={{
@@ -729,6 +744,22 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
                 Limpiar ({selectedKeys.length})
               </button>
             )}
+          </div>
+        )}
+        {!canEdit && (
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+            <Search size={14} color="#64748B" style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} />
+            <input
+              type="text"
+              value={propSearch}
+              onChange={(e) => setPropSearch(e.target.value)}
+              placeholder="Buscar apartamento..."
+              style={{
+                padding: '0.38rem 0.8rem 0.38rem 2rem', borderRadius: 50,
+                border: '1px solid #CBD5E1', fontSize: '0.76rem', color: '#0B2035',
+                background: '#F8FAFC', outline: 'none', width: 195
+              }}
+            />
           </div>
         )}
       </div>
@@ -832,7 +863,7 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
         </div>
       )}
 
-      {/* ── Matriz Tipo Excel (Fechas en Filas x Apartamentos en Columnas) ── */}
+      {/* ── Matriz Tipo PMS (Apartamentos en Filas x Fechas en Columnas) ── */}
       <div style={{
         background: 'white', borderRadius: 16, border: '1px solid #E2E8F0',
         boxShadow: '0 4px 20px rgba(0,0,0,0.04)', overflow: 'hidden'
@@ -844,128 +875,135 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
                 <th style={{
                   position: 'sticky', top: 0, left: 0, zIndex: 25,
                   background: '#0B2035', color: 'white', padding: '0.85rem 1rem',
-                  textAlign: 'left', fontWeight: 800, minWidth: 135, borderBottom: '2px solid #F57C00',
-                  borderRight: '1px solid #1E3A5F'
+                  textAlign: 'left', fontWeight: 800, minWidth: 230, borderBottom: '2px solid #F57C00',
+                  borderRight: '2px solid #1E3A5F'
                 }}>
-                  FECHA
+                  APARTAMENTO
                 </th>
-                {properties.map(prop => {
+                {monthDays.map(d => (
+                  <th key={d.iso} style={{
+                    position: 'sticky', top: 0, zIndex: 20,
+                    background: d.isToday ? '#B45309' : (d.isWeekend ? '#153A60' : '#0F4C81'),
+                    color: 'white', padding: '0.65rem 0.55rem',
+                    textAlign: 'center', fontWeight: 800, minWidth: 105,
+                    borderBottom: '2px solid #F57C00', borderRight: '1px solid rgba(255,255,255,0.12)'
+                  }}>
+                    <div style={{ fontSize: '0.78rem', lineHeight: 1.2 }}>{d.display.slice(0, 5)}</div>
+                    <div style={{
+                      fontSize: '0.65rem', fontWeight: 800, marginTop: '0.2rem',
+                      display: 'inline-block', padding: '0.08rem 0.45rem', borderRadius: 50,
+                      background: d.isToday ? '#FACC15' : 'rgba(255,255,255,0.14)',
+                      color: d.isToday ? '#0B2035' : '#E2E8F0'
+                    }}>
+                      {d.isToday ? 'HOY' : d.weekday}
+                    </div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {properties
+                .filter(prop => {
+                  const matchesSearch = !propSearch.trim() ||
+                    (prop.name || '').toLowerCase().includes(propSearch.trim().toLowerCase()) ||
+                    (prop.location || '').toLowerCase().includes(propSearch.trim().toLowerCase());
+                  if (!matchesSearch) return false;
+                  if (statusFilter === 'all') return true;
+                  return monthDays.some(d => getCellData(prop, d.iso).status === statusFilter);
+                })
+                .map(prop => {
                   const hasAirbnb = Boolean(prop.isAirbnb || prop.airbnbListing);
                   const hasBooking = Boolean(prop.bookingLink);
                   const hasVrbo = Boolean(prop.vrboLink);
 
                   return (
-                    <th key={prop.id} style={{
-                      position: 'sticky', top: 0, zIndex: 20,
-                      background: '#0F4C81', color: 'white', padding: '0.75rem 0.8rem',
-                      textAlign: 'center', fontWeight: 800, minWidth: 158,
-                      borderBottom: '2px solid #F57C00', borderRight: '1px solid rgba(255,255,255,0.12)'
-                    }}>
-                      <div style={{ fontSize: '0.82rem', lineHeight: 1.2 }}>{prop.name}</div>
-                      <div style={{ fontSize: '0.67rem', fontWeight: 500, color: '#BAE6FD', marginTop: '0.2rem' }}>
-                        Base: {formatCOP(parseBasePrice(prop.price))}
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'center', gap: '0.25rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
-                        {hasAirbnb && (
-                          <a href={prop.airbnbListing || '#'} target="_blank" rel="noopener noreferrer"
-                            onClick={(e) => { if (!prop.airbnbListing) e.preventDefault(); e.stopPropagation(); }}
-                            title="Publicado en Airbnb"
-                            style={{ background: '#FEF08A', color: '#854D0E', fontSize: '0.6rem', fontWeight: 800, padding: '0.1rem 0.4rem', borderRadius: 50, textDecoration: 'none' }}>
-                            Airbnb
-                          </a>
-                        )}
-                        {hasBooking && (
-                          <a href={prop.bookingLink} target="_blank" rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            title="Publicado en Booking"
-                            style={{ background: '#BAE6FD', color: '#075985', fontSize: '0.6rem', fontWeight: 800, padding: '0.1rem 0.4rem', borderRadius: 50, textDecoration: 'none' }}>
-                            Booking
-                          </a>
-                        )}
-                        {hasVrbo && (
-                          <a href={prop.vrboLink} target="_blank" rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            title="Publicado en Vrbo"
-                            style={{ background: '#E0E7FF', color: '#3730A3', fontSize: '0.6rem', fontWeight: 800, padding: '0.1rem 0.4rem', borderRadius: 50, textDecoration: 'none' }}>
-                            Vrbo
-                          </a>
-                        )}
-                      </div>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {monthDays
-                .filter(d => {
-                  if (statusFilter === 'all') return true;
-                  return properties.some(p => getCellData(p, d.iso).status === statusFilter);
-                })
-                .map(d => (
-                <tr key={d.iso}>
-                  <td style={{
-                    position: 'sticky', left: 0, zIndex: 10,
-                    background: d.isToday ? '#FEF3C7' : (d.isWeekend ? '#F8FAFC' : 'white'),
-                    color: d.isToday ? '#92400E' : '#0F172A',
-                    padding: '0.5rem 0.9rem', fontWeight: d.isToday ? 800 : 700,
-                    borderBottom: '1px solid #E2E8F0', borderRight: '2px solid #CBD5E1',
-                    whiteSpace: 'nowrap'
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                      <span>{d.display}</span>
-                      <span style={{
-                        fontSize: '0.68rem', padding: '0.1rem 0.45rem', borderRadius: 6,
-                        background: d.isToday ? '#F59E0B' : (d.isWeekend ? '#E2E8F0' : '#F1F5F9'),
-                        color: d.isToday ? 'white' : '#475569', fontWeight: 800
+                    <tr key={prop.id}>
+                      <td style={{
+                        position: 'sticky', left: 0, zIndex: 10,
+                        background: 'white', color: '#0B2035',
+                        padding: '0.65rem 0.9rem', fontWeight: 700,
+                        borderBottom: '1px solid #E2E8F0', borderRight: '2px solid #CBD5E1',
+                        minWidth: 230, maxWidth: 260
                       }}>
-                        {d.isToday ? 'HOY' : d.weekday}
-                      </span>
-                    </div>
-                  </td>
-
-                  {properties.map(prop => {
-                    const key = `${prop.id}__${d.iso}`;
-                    const cell = getCellData(prop, d.iso);
-                    const ch = CHANNEL_MAP[cell.status] || CHANNEL_MAP.available;
-                    const isSelected = selectedKeys.includes(key);
-
-                    return (
-                      <td
-                        key={key}
-                        onClick={(e) => handleCellClick(prop, d.iso, e)}
-                        title={`${prop.name} · ${d.display}\nEstado: ${ch.label}\nTarifa: ${formatCOP(cell.price)}${cell.note ? `\nNota: ${cell.note}` : ''}`}
-                        style={{
-                          background: ch.bg,
-                          color: ch.text,
-                          padding: '0.45rem 0.6rem',
-                          textAlign: 'center',
-                          cursor: canEdit ? 'pointer' : 'default',
-                          borderBottom: '1px solid rgba(0,0,0,0.08)',
-                          borderRight: '1px solid rgba(0,0,0,0.08)',
-                          outline: isSelected ? '2.5px solid #0B2035' : 'none',
-                          outlineOffset: '-2px',
-                          transition: 'filter 0.12s',
-                          verticalAlign: 'middle'
-                        }}
-                      >
-                        <div style={{ fontWeight: 800, fontSize: '0.84rem', fontFamily: 'monospace' }}>
-                          {ch.id === 'blocked' ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                              <Lock size={11} /> Bloqueado
-                            </span>
-                          ) : (
-                            formatCOP(cell.price)
+                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0B2035', lineHeight: 1.25 }}>
+                          {prop.name}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
+                          <span style={{ fontSize: '0.66rem', color: '#64748B', fontWeight: 700, marginRight: '0.2rem' }}>
+                            Base: {formatCOP(parseBasePrice(prop.price))}
+                          </span>
+                          {hasAirbnb && (
+                            <a href={prop.airbnbListing || '#'} target="_blank" rel="noopener noreferrer"
+                              onClick={(e) => { if (!prop.airbnbListing) e.preventDefault(); e.stopPropagation(); }}
+                              title="Publicado en Airbnb"
+                              style={{ background: '#FEF08A', color: '#854D0E', fontSize: '0.58rem', fontWeight: 800, padding: '0.08rem 0.38rem', borderRadius: 50, textDecoration: 'none', border: '1px solid #FACC15' }}>
+                              Airbnb
+                            </a>
+                          )}
+                          {hasBooking && (
+                            <a href={prop.bookingLink} target="_blank" rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              title="Publicado en Booking"
+                              style={{ background: '#BAE6FD', color: '#075985', fontSize: '0.58rem', fontWeight: 800, padding: '0.08rem 0.38rem', borderRadius: 50, textDecoration: 'none', border: '1px solid #38BDF8' }}>
+                              Booking
+                            </a>
+                          )}
+                          {hasVrbo && (
+                            <a href={prop.vrboLink} target="_blank" rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              title="Publicado en Vrbo"
+                              style={{ background: '#E0E7FF', color: '#3730A3', fontSize: '0.58rem', fontWeight: 800, padding: '0.08rem 0.38rem', borderRadius: 50, textDecoration: 'none', border: '1px solid #818CF8' }}>
+                              Vrbo
+                            </a>
                           )}
                         </div>
-                        <div style={{ fontSize: '0.65rem', fontWeight: 700, opacity: 0.85, marginTop: '0.1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 140, margin: '0 auto' }}>
-                          {cell.note ? cell.note : ch.label}
-                        </div>
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
+
+                      {monthDays.map(d => {
+                        const key = `${prop.id}__${d.iso}`;
+                        const cell = getCellData(prop, d.iso);
+                        const ch = CHANNEL_MAP[cell.status] || CHANNEL_MAP.available;
+                        const isSelected = selectedKeys.includes(key);
+                        const dimmed = statusFilter !== 'all' && cell.status !== statusFilter;
+
+                        return (
+                          <td
+                            key={key}
+                            onClick={(e) => handleCellClick(prop, d.iso, e)}
+                            title={`${prop.name} · ${d.display}\nEstado: ${ch.label}\nTarifa: ${formatCOP(cell.price)}${cell.note ? `\nNota: ${cell.note}` : ''}`}
+                            style={{
+                              background: ch.bg,
+                              color: ch.text,
+                              opacity: dimmed ? 0.32 : 1,
+                              padding: '0.45rem 0.45rem',
+                              textAlign: 'center',
+                              cursor: canEdit ? 'pointer' : 'default',
+                              borderBottom: '1px solid rgba(0,0,0,0.08)',
+                              borderRight: d.isToday ? '2px solid #F59E0B' : '1px solid rgba(0,0,0,0.08)',
+                              outline: isSelected ? '2.5px solid #0B2035' : 'none',
+                              outlineOffset: '-2px',
+                              transition: 'opacity 0.15s',
+                              verticalAlign: 'middle'
+                            }}
+                          >
+                            <div style={{ fontWeight: 800, fontSize: '0.78rem', fontFamily: 'monospace' }}>
+                              {ch.id === 'blocked' ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
+                                  <Lock size={10} /> Bloq.
+                                </span>
+                              ) : (
+                                formatCOP(cell.price)
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.62rem', fontWeight: 700, opacity: 0.85, marginTop: '0.1rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 96, margin: '0 auto' }}>
+                              {cell.note ? cell.note : ch.label}
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
         </div>
