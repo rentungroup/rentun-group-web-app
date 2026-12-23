@@ -4,8 +4,9 @@ import { MessageCircle } from 'lucide-react';
 
 export default function WhatsAppBubble() {
   const { config: cfg } = useConfig();
-  const phone = cfg?.whatsapp || '573134900223';
-  const href = waLink('¡Hola Rentun Group! Me interesa consultar disponibilidad de apartamentos en Bogotá.', phone);
+  const rawPhone = cfg?.whatsapp || '573134900223';
+  const cleanPhone = String(rawPhone).replace(/[^0-9]/g, '') || '573134900223';
+  const href = waLink(cleanPhone, '¡Hola Rentun Group! Me interesa consultar disponibilidad de apartamentos en Bogotá.');
 
   return (
     <a
