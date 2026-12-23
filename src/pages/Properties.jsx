@@ -5,6 +5,7 @@ import { waLink, getTranslation } from '../utils/db';
 import { SITE } from '../config/site';
 import Navbar from '../components/Navbar';
 import { PropCard } from './Landing';
+import { updatePageSeo } from '../utils/seo';
 
 export default function Properties() {
   const { config: cfg } = useConfig();
@@ -27,11 +28,25 @@ export default function Properties() {
   // Extraer propiedades
   const properties = cfg?.properties || [];
 
-  // Extraer las zonas únicas de los apartamentos para el filtro
+  // Actualizar SEO dinámico (canonical, hreflang, OG) para /propiedades
+  useEffect(() => {
+    updatePageSeo({
+      title: lang === 'EN'
+        ? 'Furnished Apartments in Bogota | Rentun Group'
+        : 'Apartamentos Amoblados en Bogotá | Rentun Group',
+      description: lang === 'EN'
+        ? 'Explore furnished short-stay apartments in Bogota (Zona T, Andino, La Cabrera). 5.0 Airbnb rating, 24/7 check-in and verified RNT.'
+        : 'Apartamentos amoblados y rentas cortas en Bogotá (Zona T, Andino y Cabrera). Calificación 5.0 en Airbnb, check-in 24/7 y RNT verificado.',
+      path: '/propiedades',
+    });
+  }, [lang]);
+
+  // Extraer las zonas únicas de los apartamentos para el filtro (sin duplicados por espacios)
   const locations = Array.from(
     new Set(
       properties
         .map(p => (lang === 'EN' ? p.locationEn || p.location : p.location))
+        .map(l => (l || '').trim())
         .filter(Boolean)
     )
   );
@@ -39,7 +54,7 @@ export default function Properties() {
   // Filtrar los apartamentos
   const filteredProperties = properties.filter(p => {
     const name = (lang === 'EN' ? p.nameEn || p.name : p.name) || '';
-    const locName = (lang === 'EN' ? p.locationEn || p.location : p.location) || '';
+    const locName = ((lang === 'EN' ? p.locationEn || p.location : p.location) || '').trim();
     const desc = (lang === 'EN' ? p.descriptionEn || p.description : p.description) || '';
     
     const matchesSearch = 

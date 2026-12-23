@@ -102,7 +102,7 @@ export default function Navbar() {
       <ul className="nav-desktop" style={{ display: 'flex', alignItems: 'center', gap: '2rem', listStyle: 'none', margin: 0, padding: 0 }}>
         {!isLanding && <li><Link to="/" style={{ ...navLink, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>🏠 {lang === 'EN' ? 'Home' : 'Inicio'}</Link></li>}
         <li><button onClick={() => scrollTo('propiedades')} style={navLink}>{t.navProps}</button></li>
-        <li><button onClick={() => scrollTo('nosotros')} style={navLink}>{t.navNosotros}</button></li>
+        <li><Link to="/nosotros" style={navLink}>{t.navNosotros}</Link></li>
         {/* <li><Link to="/guia" style={navLink}>{t.navGuia}</Link></li> */}
         
         {/* Idioma Selector */}
@@ -151,7 +151,7 @@ export default function Navbar() {
         }}>
           {!isLanding && <Link to="/" onClick={() => setMenuOpen(false)} style={{ ...mobileNavLink, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>🏠 {lang === 'EN' ? 'Home' : 'Inicio'}</Link>}
           <button onClick={() => scrollTo('propiedades')} style={mobileNavLink}>{t.navProps}</button>
-          <button onClick={() => scrollTo('nosotros')} style={mobileNavLink}>{t.navNosotros}</button>
+          <Link to="/nosotros" onClick={() => setMenuOpen(false)} style={mobileNavLink}>{t.navNosotros}</Link>
           {/* <Link to="/guia" onClick={() => setMenuOpen(false)} style={mobileNavLink}>{t.navGuia}</Link> */}
 
           {/* Selectores Mobile */}

@@ -14,6 +14,13 @@
     <priority>0.9</priority>
   </url>
 
+  <!-- Nosotros, Misión, Visión y FAQs -->
+  <url>
+    <loc>https://www.rentungroup.com/nosotros</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+
   <!-- Propiedades Individuales (Rentun Collection) -->
   <url>
     <loc>https://www.rentungroup.com/propiedad/97a5e8ac-d580-4ab6-9a7e-ec2666b2134e</loc>
@@ -49,6 +56,11 @@
     <loc>https://www.rentungroup.com/propiedad/d01dd3bc-ae6b-46ce-8b8c-1db99cbd6ac1</loc>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.rentungroup.com/propiedad/c4b7e711-8512-4271-1000-000000000711</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
   </url>
 
   <!-- Guía del Huésped & Recomendaciones -->

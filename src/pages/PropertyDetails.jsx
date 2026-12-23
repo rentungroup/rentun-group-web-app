@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useConfig } from '../context/ConfigContext';
 import { waLink, getTranslation, formatPrice } from '../utils/db';
+import { updatePageSeo } from '../utils/seo';
 import { SITE } from '../config/site';
 import Navbar from '../components/Navbar';
 import { trackShareEvent, trackPageView } from '../utils/analytics';
@@ -38,10 +39,18 @@ export default function PropertyDetails() {
   const properties = cfg?.properties || [];
   const prop = properties.find(p => String(p.id) === String(id)) || properties[0];
 
-  // Registrar visita a la página
+  // Registrar visita a la página y actualizar SEO dinámico
   useEffect(() => {
     if (prop) {
-      document.title = `${prop.name || 'Apartamento'} | Rentun Group`;
+      const propTitle = `${prop.name || 'Apartamento'} | Rentun Group`;
+      const propDesc = (prop.description || '').slice(0, 155) || 'Apartamento amoblado premium en Bogotá · Rentun Group.';
+      const firstImg = prop.images && prop.images.length > 0 ? prop.images[0] : '/images/hero.webp';
+      updatePageSeo({
+        title: propTitle,
+        description: propDesc,
+        path: `/propiedad/${prop.id}`,
+        image: firstImg,
+      });
       trackPageView({ path: `/propiedad/${prop.id}`, propertyId: prop.id });
     }
   }, [prop?.id, prop?.name]);

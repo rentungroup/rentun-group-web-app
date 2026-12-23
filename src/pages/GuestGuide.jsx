@@ -99,9 +99,9 @@ export default function GuestGuide() {
             <span className="guide-subtitle" style={{ fontSize:'0.7rem', color:'rgba(230,231,232,0.7)', fontWeight:600 }}>{lang === 'EN' ? 'Stay Information' : 'Información de la Estadía'}</span>
           </div>
         </div>
-        <Link to="/admin" className="guide-admin-btn"
+        <Link to="/" className="guide-admin-btn"
           style={{ display:'inline-flex', alignItems:'center', gap:'0.35rem', background:'rgba(255,255,255,0.1)', color:'white', border:'1px solid rgba(255,255,255,0.18)', borderRadius:50, padding:'0.5rem 1.1rem', fontSize:'0.75rem', fontWeight:700, textDecoration:'none' }}>
-          {lang === 'EN' ? '⚙️ Admin Panel' : '⚙️ Panel Admin'}
+          {lang === 'EN' ? '← Back to Home' : '← Volver al Inicio'}
         </Link>
       </div>
 

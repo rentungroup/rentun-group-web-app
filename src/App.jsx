@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Landing from './pages/Landing';
 const ChatWidget = lazy(() => import('./components/ChatWidget'));
 import LeadModal from './components/LeadModal';
+import WhatsAppBubble from './components/WhatsAppBubble';
 import ScrollToTop from './components/ScrollToTop';
 import { ConfigProvider, useConfig } from './context/ConfigContext';
 import { Analytics } from '@vercel/analytics/react';
@@ -10,6 +11,7 @@ import { trackPageView } from './utils/analytics';
 
 // Code-split heavy routes to slash initial bundle size from 870 kB to <180 kB
 const Properties = lazy(() => import('./pages/Properties'));
+const About = lazy(() => import('./pages/About'));
 const PropertyDetails = lazy(() => import('./pages/PropertyDetails'));
 const GuestGuide = lazy(() => import('./pages/GuestGuide'));
 const Admin = lazy(() => import('./pages/Admin'));
@@ -70,6 +72,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Landing />} />
             <Route path="/propiedades" element={<Properties />} />
+            <Route path="/nosotros" element={<About />} />
             <Route path="/propiedad/:id" element={<PropertyDetails />} />
             <Route path="/propiedades/:id" element={<PropertyDetails />} />
             <Route path="/guia" element={<GuestGuide />} />
@@ -80,6 +83,7 @@ export default function App() {
           </Routes>
         </Suspense>
         <Suspense fallback={null}><ChatWidget /></Suspense>
+        <WhatsAppBubble />
         <LeadModal />
       </BrowserRouter>
       <Analytics />

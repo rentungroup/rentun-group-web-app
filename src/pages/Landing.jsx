@@ -265,7 +265,7 @@ export function PropCard({ p, idx, lang, t, waLink }) {
       <div style={{ aspectRatio: '1.25', width: '100%', overflow:'hidden', background:'#0f172a', position:'relative', flexShrink:0 }}>
         <Link to={`/propiedad/${p.id}`} style={{ display:'block', width:'100%', height:'100%' }}>
           {images.length > 0 ? (
-            <img src={images[imgIdx]} alt={p.name}
+            <img src={images[imgIdx]} alt={p.name} width="400" height="320" loading="lazy" decoding="async"
                  style={{ width:'100%', height:'100%', objectFit:'cover', transition:'opacity 0.3s' }} />
           ) : (
             <div style={{ height:'100%', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'3rem', background:'#e2e8f0' }}>🏨</div>
