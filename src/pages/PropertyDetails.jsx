@@ -193,7 +193,7 @@ export default function PropertyDetails() {
     : `¡Hola Rentun Group! Me interesa consultar disponibilidad y precios para reservar ${prop.name} (ID: ${prop.id})`;
 
   return (
-    <div style={{ background: '#F8FAFC', minHeight: '100vh', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-body, "Outfit", sans-serif)' }}>
+    <div style={{ background: '#F8FAFC', minHeight: '100vh', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-body, "Outfit", sans-serif)', overflowX: 'hidden', width: '100%' }}>
       <Navbar />
 
       {/* ── Toast de Copiado ──────────────────────────────── */}
@@ -352,14 +352,16 @@ export default function PropertyDetails() {
       <main style={{ maxWidth: 1200, margin: '0 auto', width: '100%', padding: '2.5rem 1.5rem 5rem', boxSizing: 'border-box' }}>
 
         {/* ── SECCIÓN 1 (ARRIBA): GRID PRINCIPAL CON TEXTO, DETALLES, ESPECIFICACIONES Y RESERVA ── */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.8fr) minmax(320px, 1.2fr)', gap: '2.5rem', alignItems: 'start', marginBottom: '3.5rem' }} className="property-main-grid">
-          "C:\Users\madfe\Downloads\https___www.rentungroup.com_-Performance-on-Search-2026-11-03.zip"
-          "C:\Users\madfe\Downloads\https___www.rentungroup.com_-Performance-on-Search-Generative-AI-Features-2026-11-03.zip"
-          "C:\Users\madfe\Downloads\https___www.rentungroup.com_-Coverage-Drilldown-2026-11-03.xlsx"
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.8fr) minmax(0, 1.2fr)', gap: '2rem', alignItems: 'start', marginBottom: '3.5rem', width: '100%' }} className="property-main-grid">
           <style>{`
+            .property-main-grid > div {
+              min-width: 0;
+              max-width: 100%;
+            }
             @media (max-width: 920px) {
               .property-main-grid {
                 grid-template-columns: 1fr !important;
+                gap: 1.5rem !important;
               }
             }
           `}</style>
