@@ -166,19 +166,19 @@ export default function Properties() {
       </header>
 
       {/* Main Section */}
-      <main style={{ flex: 1, padding: '4rem 4rem 6rem', maxWidth: '1400px', width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
+      <main style={{ flex: 1, padding: '2.5rem clamp(1rem, 4vw, 4rem) 5rem', maxWidth: '1400px', width: '100%', margin: '0 auto', boxSizing: 'border-box', overflowX: 'hidden' }}>
         
         {/* Filtros Container */}
         <div style={{ 
           background: 'white', 
           borderRadius: 24, 
-          padding: '2rem', 
+          padding: 'clamp(1.1rem, 3vw, 2rem)', 
           boxShadow: '0 4px 30px rgba(0, 0, 0, 0.02)', 
           border: '1px solid #E6E7E8',
           display: 'grid', 
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', 
-          gap: '1.5rem',
-          marginBottom: '3.5rem',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', 
+          gap: '1.25rem',
+          marginBottom: '2.5rem',
           alignItems: 'end'
         }}>
           {/* Búsqueda de Texto */}
@@ -247,8 +247,8 @@ export default function Properties() {
         ) : (
           <div style={{ 
             display: 'grid', 
-            gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', 
-            gap: '2.5rem' 
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))', 
+            gap: 'clamp(1.25rem, 3vw, 2.5rem)' 
           }}>
             {filteredProperties.map((p, idx) => (
               <PropCard key={p.id} p={p} idx={idx} lang={lang} t={t} waLink={waLink} />
@@ -258,7 +258,7 @@ export default function Properties() {
       </main>
 
       {/* Footer */}
-      <footer style={{ background:'#04111f', padding:'6rem 4rem 3rem', color:'rgba(255,255,255,0.5)', borderTop:'4px solid var(--orange)' }}>
+      <footer style={{ background:'#04111f', padding:'4rem clamp(1.25rem, 4vw, 4rem) 2.5rem', color:'rgba(255,255,255,0.5)', borderTop:'4px solid var(--orange)' }}>
         <div style={{ maxWidth: '1400px', margin: '0 auto', width: '100%' }}>
           <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(220px, 1fr))', gap:'3rem', textAlign:'left', marginBottom:'3rem' }}>
             

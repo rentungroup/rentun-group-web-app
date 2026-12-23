@@ -96,6 +96,40 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
   const [activePreset, setActivePreset] = useState('month'); // 'month' | 'from_today' | 'next_7' | 'next_15' | 'custom'
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | channel id
   const [propSearch, setPropSearch] = useState(''); // Filtro rápido por nombre de apartamento
+  const [showPropPicker, setShowPropPicker] = useState(false);
+  const [managedIds, setManagedIds] = useState(() => {
+    try {
+      const saved = localStorage.getItem('rentun_pms_managed_ids_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return null;
+  });
+
+  // Apartamentos de gestión directa activos en el tablero
+  const activeProperties = useMemo(() => {
+    if (managedIds && managedIds.length > 0) {
+      const filtered = properties.filter(p => managedIds.includes(String(p.id)));
+      if (filtered.length > 0) return filtered;
+    }
+    const directMatches = properties.filter(p => {
+      const n = (p.name || '').toLowerCase();
+      return n.includes('814') || n.includes('711') || n.includes('704') || n.includes('atlantis') || n.includes('muttuo') || n.includes('andino');
+    });
+    return directMatches.length > 0 ? directMatches : properties;
+  }, [properties, managedIds]);
+
+  const toggleManagedProperty = (propId) => {
+    const idStr = String(propId);
+    const baseList = activeProperties.map(p => String(p.id));
+    const exists = baseList.includes(idStr);
+    const next = exists ? baseList.filter(x => x !== idStr) : [...baseList, idStr];
+    if (next.length === 0) return; // mantener al menos 1 visible
+    setManagedIds(next);
+    try { localStorage.setItem('rentun_pms_managed_ids_v1', JSON.stringify(next)); } catch {}
+  };
   const [entries, setEntries] = useState({}); // key: `${propertyId}__${dateISO}` -> row
   const [loading, setLoading] = useState(true);
   const [realtimeStatus, setRealtimeStatus] = useState('connecting'); // connecting | connected | error
@@ -376,7 +410,7 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
       blocked:   { nights: 0, total: 0 },
     };
 
-    const byProperty = properties.map(prop => {
+    const byProperty = activeProperties.map(prop => {
       let soldNights = 0;
       let availableNights = 0;
       let blockedNights = 0;
@@ -429,13 +463,13 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
       totalBlockedNights,
       globalOccupancy,
     };
-  }, [properties, monthDays, getCellData]);
+  }, [activeProperties, monthDays, getCellData]);
 
   // Exportar Cierre Mensual y Matriz a Excel (CSV con BOM UTF-8)
   const handleExportCSV = () => {
-    const headers = ['Fecha', 'Día', ...properties.map(p => `${p.name} (Estado | Tarifa | Nota)`)];
+    const headers = ['Fecha', 'Día', ...activeProperties.map(p => `${p.name} (Estado | Tarifa | Nota)`)];
     const rows = monthDays.map(d => {
-      const cols = properties.map(p => {
+      const cols = activeProperties.map(p => {
         const cell = getCellData(p, d.iso);
         const label = CHANNEL_MAP[cell.status]?.label || 'Disponible';
         const noteStr = cell.note ? ` | ${cell.note.replace(/"/g, '""')}` : '';
@@ -708,9 +742,21 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
           })}
         </div>
 
-        {canEdit && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => setShowPropPicker(v => !v)}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
+              padding: '0.4rem 0.85rem', borderRadius: 50, fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer',
+              background: showPropPicker ? '#0B2035' : '#F8FAFC',
+              color: showPropPicker ? 'white' : '#0F4C81',
+              border: '1px solid #CBD5E1'
+            }}
+          >
+            🏢 Aptos en Tablero ({activeProperties.length}/{properties.length})
+          </button>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Search size={14} color="#64748B" style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} />
               <input
                 type="text"
@@ -724,45 +770,79 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
                 }}
               />
             </div>
-            <button
-              onClick={() => setMultiSelectMode(v => !v)}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
-                padding: '0.4rem 0.9rem', borderRadius: 50, fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer',
-                background: multiSelectMode ? '#0F4C81' : '#F1F5F9',
-                color: multiSelectMode ? 'white' : '#334155',
-                border: multiSelectMode ? '1px solid #0F4C81' : '1px solid #CBD5E1'
-              }}
-            >
-              <Layers size={14} /> {multiSelectMode ? 'Multiselección ACTIVA' : 'Seleccionar varios días'}
-            </button>
-            {selectedKeys.length > 0 && (
-              <button
-                onClick={() => setSelectedKeys([])}
-                style={{ padding: '0.4rem 0.8rem', borderRadius: 50, border: '1px solid #E2E8F0', background: 'white', color: '#64748B', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
-              >
-                Limpiar ({selectedKeys.length})
-              </button>
+            {canEdit && (
+              <>
+                <button
+                  onClick={() => setMultiSelectMode(v => !v)}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+                    padding: '0.4rem 0.9rem', borderRadius: 50, fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer',
+                    background: multiSelectMode ? '#0F4C81' : '#F1F5F9',
+                    color: multiSelectMode ? 'white' : '#334155',
+                    border: multiSelectMode ? '1px solid #0F4C81' : '1px solid #CBD5E1'
+                  }}
+                >
+                  <Layers size={14} /> {multiSelectMode ? 'Multiselección ACTIVA' : 'Seleccionar varios días'}
+                </button>
+                {selectedKeys.length > 0 && (
+                  <button
+                    onClick={() => setSelectedKeys([])}
+                    style={{ padding: '0.4rem 0.8rem', borderRadius: 50, border: '1px solid #E2E8F0', background: 'white', color: '#64748B', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Limpiar ({selectedKeys.length})
+                  </button>
+                )}
+              </>
             )}
           </div>
-        )}
-        {!canEdit && (
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-            <Search size={14} color="#64748B" style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} />
-            <input
-              type="text"
-              value={propSearch}
-              onChange={(e) => setPropSearch(e.target.value)}
-              placeholder="Buscar apartamento..."
-              style={{
-                padding: '0.38rem 0.8rem 0.38rem 2rem', borderRadius: 50,
-                border: '1px solid #CBD5E1', fontSize: '0.76rem', color: '#0B2035',
-                background: '#F8FAFC', outline: 'none', width: 195
-              }}
-            />
-          </div>
-        )}
       </div>
+
+      {/* ── Selector Inline de Apartamentos de Gestión Directa ── */}
+      {showPropPicker && (
+        <div style={{
+          background: 'white', borderRadius: 14, padding: '1rem 1.2rem',
+          border: '1.5px solid #0F4C81', display: 'flex', flexDirection: 'column', gap: '0.75rem'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0B2035' }}>
+              Selecciona los apartamentos de gestión directa que deseas controlar en este tablero:
+            </span>
+            <div style={{ display: 'flex', gap: '0.4rem' }}>
+              <button type="button" onClick={() => {
+                const all = properties.map(p => String(p.id));
+                setManagedIds(all);
+                try { localStorage.setItem('rentun_pms_managed_ids_v1', JSON.stringify(all)); } catch {}
+              }} style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.25rem 0.65rem', borderRadius: 50, border: '1px solid #CBD5E1', background: '#F8FAFC', color: '#334155', cursor: 'pointer' }}>
+                Mostrar todos
+              </button>
+              <button type="button" onClick={() => setShowPropPicker(false)}
+                style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.25rem 0.7rem', borderRadius: 50, border: 'none', background: '#0B2035', color: 'white', cursor: 'pointer' }}>
+                Listo
+              </button>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {properties.map(p => {
+              const checked = activeProperties.some(ap => String(ap.id) === String(p.id));
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => toggleManagedProperty(p.id)}
+                  style={{
+                    padding: '0.35rem 0.85rem', borderRadius: 50, fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer',
+                    background: checked ? '#DCFCE7' : '#F8FAFC',
+                    color: checked ? '#166534' : '#64748B',
+                    border: checked ? '1.5px solid #22C55E' : '1px solid #E2E8F0'
+                  }}
+                >
+                  {checked ? '✓ ' : '+ '}{p.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* ── Barra Inline de Edición Rápida (Sin Modales) ── */}
       {canEdit && selectedKeys.length > 0 && (
@@ -902,7 +982,7 @@ export default function AvailabilityManager({ properties = [], userRole = 'admin
               </tr>
             </thead>
             <tbody>
-              {properties
+              {activeProperties
                 .filter(prop => {
                   const matchesSearch = !propSearch.trim() ||
                     (prop.name || '').toLowerCase().includes(propSearch.trim().toLowerCase()) ||
