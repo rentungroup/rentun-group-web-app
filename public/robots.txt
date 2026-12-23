@@ -10,6 +10,7 @@ User-agent: *
 Allow: /
 Allow: /propiedades
 Allow: /propiedad/
+Allow: /nosotros
 Allow: /guia
 Allow: /legal
 Allow: /logos/
@@ -21,6 +22,8 @@ Allow: /llms-full.txt
 Disallow: /admin
 Disallow: /admin/
 Disallow: /admin/*
+Disallow: /imprimir/
+Disallow: /imprimir-contrato/
 Disallow: /api/
 Disallow: /api/*
 Disallow: /*?*token=
