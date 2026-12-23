@@ -68,7 +68,7 @@ export default function PropertyDetails() {
 
   const t = getTranslation(lang);
 
-  // Categorías de Fotos (Zonas y Espacios como en Portal Dorado)
+  // Categorías de Fotos (Zonas y Espacios)
   const getCategories = () => {
     if (prop.photoCategories && prop.photoCategories.length > 0) {
       return prop.photoCategories;
@@ -77,57 +77,55 @@ export default function PropertyDetails() {
       ? prop.images
       : ['https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&q=60&w=1200'];
 
-    const defaultZones = [
-      {
-        title: '🏡 Fachada & Acceso Principal',
-        desc: 'Vistas exteriores, recepción y acceso seguro a la propiedad',
-        titles: ['Fachada Principal y Acceso', 'Recepción y Portería 24H', 'Entorno y Calles Aledañas']
-      },
-      {
-        title: '🛋️ Sala & Espacios Sociales',
-        desc: 'Ambientes confortables con iluminación natural y Smart TV',
-        titles: ['Sala de Estar y Mobiliario', 'Comedor y Área Social', 'Zona de Descanso y TV']
-      },
-      {
-        title: '🛏️ Habitaciones & Confort',
-        desc: 'Camas confortables, lencería de alta calidad y descanso absoluto',
-        titles: ['Habitación Principal King/Queen', 'Detalle de Lencería y Confort', 'Segunda Habitación / Espacio']
-      },
-      {
-        title: '🍳 Cocina & Comedor',
-        desc: 'Completamente equipada con electrodomésticos y utensilios',
-        titles: ['Cocina Integral Equipada', 'Barra Americana y Electrodomésticos']
-      },
-      {
-        title: '🚿 Baños & Amenidades',
-        desc: 'Agua caliente continua, toallas y amenities de cortesía',
-        titles: ['Baño Completo con Ducha', 'Lavamanos y Espejo Iluminado']
-      }
-    ];
+    const zoneDefs = {
+      living:    { id: 'cat-living',    title: '🛋️ Sala & Espacios Sociales', description: 'Ambientes confortables con iluminación natural y Smart TV', photos: [] },
+      bedroom:   { id: 'cat-bedroom',   title: '🛏️ Habitación & Descanso', description: 'Cama doble confortable, lencería de alta calidad y Smart TV', photos: [] },
+      coworking: { id: 'cat-coworking', title: '💻 Zona Coworking & Estudio', description: 'Escritorio dedicado para trabajo remoto con WiFi de alta velocidad', photos: [] },
+      kitchen:   { id: 'cat-kitchen',   title: '🍳 Cocina Integral Equipada', description: 'Nevera, estufa, microondas, cafetera y utensilios completos', photos: [] },
+      bath:      { id: 'cat-bath',      title: '🚿 Baño & Amenidades', description: 'Agua caliente continua, toallas y amenities de cortesía', photos: [] },
+      facade:    { id: 'cat-facade',    title: '🏡 Fachada & Acceso Principal', description: 'Vistas exteriores, recepción y acceso seguro a la propiedad', photos: [] },
+      gallery:   { id: 'cat-gallery',   title: '📸 Galería del Apartamento', description: 'Recorrido fotográfico por los espacios del alojamiento', photos: [] },
+    };
 
-    const cats = [];
     imgs.forEach((imgUrl, i) => {
-      const zoneIdx = i % defaultZones.length;
-      const zone = defaultZones[zoneIdx];
-      let cat = cats.find(c => c.title === zone.title);
-      if (!cat) {
-        cat = {
-          id: `cat-${zoneIdx}`,
-          title: zone.title,
-          description: zone.desc,
-          photos: []
-        };
-        cats.push(cat);
+      const lower = String(imgUrl).toLowerCase();
+      let zoneKey = 'gallery';
+      let photoTitle = `Espacio del Apartamento · Foto ${i + 1}`;
+
+      if (lower.includes('coworking') || lower.includes('estudio') || lower.includes('desk')) {
+        zoneKey = 'coworking';
+        photoTitle = 'Escritorio de Trabajo & WiFi Alta Velocidad';
+      } else if (lower.includes('cocina-sala')) {
+        zoneKey = 'kitchen';
+        photoTitle = 'Vista Entrada, Cocina y Área Social';
+      } else if (lower.includes('cocina') || lower.includes('kitchen')) {
+        zoneKey = 'kitchen';
+        photoTitle = 'Cocina Equipada & Estación de Café';
+      } else if (lower.includes('habitacion') || lower.includes('cama') || lower.includes('bed')) {
+        zoneKey = 'bedroom';
+        photoTitle = lower.includes('cama') ? 'Cama Doble & Lencería Premium' : 'Habitación Principal & Smart TV';
+      } else if (lower.includes('principal') || lower.includes('sala') || lower.includes('living')) {
+        zoneKey = 'living';
+        photoTitle = lower.includes('principal') ? 'Vista Panorámica del Apartamento' : 'Sala de Estar & Mobiliario';
+      } else if (lower.includes('bano') || lower.includes('baño') || lower.includes('bath')) {
+        zoneKey = 'bath';
+        photoTitle = 'Baño Completo';
+      } else if (lower.includes('fachada') || lower.includes('recepcion')) {
+        zoneKey = 'facade';
+        photoTitle = 'Fachada y Recepción';
       }
-      const titleIndex = cat.photos.length;
-      const photoTitle = zone.titles[titleIndex] || `${zone.title.split(' ')[1] || 'Espacio'} - Foto ${titleIndex + 1}`;
-      cat.photos.push({
+
+      zoneDefs[zoneKey].photos.push({
         id: `p-${i}`,
         title: photoTitle,
         url: imgUrl
       });
     });
-    return cats;
+
+    const orderedKeys = ['living', 'bedroom', 'coworking', 'kitchen', 'bath', 'facade', 'gallery'];
+    return orderedKeys
+      .map(k => zoneDefs[k])
+      .filter(cat => cat.photos.length > 0);
   };
 
   const categories = getCategories();
